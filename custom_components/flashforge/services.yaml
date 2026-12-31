@@ -18,3 +18,26 @@ print_file:
       name: "file name"
       description: "Filename without /data/ prefix!"
       example: "Apos_PLA_14m16s.gcode"
+set_job:
+  name: Set job
+  description: Give the next print a name and the slicer's timing, so the end time is accurate. Updates pause for 5 minutes so the file can be uploaded.
+  fields:
+    name:
+      name: Name
+      description: Name to show for the print.
+      required: true
+      example: "Benchy"
+      selector:
+        text:
+    curve:
+      name: Curve
+      description: 101 numbers, the slicer seconds at 0 to 100 percent of the file.
+      required: true
+      selector:
+        object:
+    running:
+      name: Already running
+      description: The print has already started, don't pause updates.
+      default: false
+      selector:
+        boolean:

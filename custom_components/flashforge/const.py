@@ -18,3 +18,9 @@ MAX_SCAN_INTERVAL = 600
 # Upper limit for one update attempt, so a hanging printer can't stall updates.
 UPDATE_TIMEOUT = 20
 MAX_FAILED_UPDATES = 3
+
+# Voxelab Aquila printers run FlashForge firmware but have no camera or light,
+# so they only get sensors and are never sent a control command by an entity.
+SENSOR_ONLY_MODELS = ("voxelab aquila",)
+# Leave the printer alone this long after set_job, a file is being uploaded.
+UPLOAD_HOLD = 300

@@ -14,8 +14,10 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfTime
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .job import JOB_STATES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,7 +53,7 @@ class FlashforgeJobSensorEntityDescription(FlashforgeSensorEntityDescription):
     """Sensor entity description for values estimated by the coordinator."""
 
     value_fnc: (
-        Callable[[FlashForgeDataUpdateCoordinator], int | datetime | None] | None
+        Callable[[FlashForgeDataUpdateCoordinator], int | str | datetime | None] | None
     ) = None
     attributes_fnc: (
         Callable[[FlashForgeDataUpdateCoordinator], dict[str, Any]] | None
@@ -116,6 +118,20 @@ JOB_SENSORS: tuple[FlashforgeJobSensorEntityDescription, ...] = (
         icon="mdi:clock-end",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fnc=lambda coordinator: coordinator.job_end,
+    ),
+    FlashforgeJobSensorEntityDescription(
+        key="job_state",
+        icon="mdi:printer-3d",
+        device_class=SensorDeviceClass.ENUM,
+        options=JOB_STATES,
+        value_fnc=lambda coordinator: coordinator.job.state,
+        attributes_fnc=lambda coordinator: {
+            "job_name": coordinator.job.name,
+            "uses_slicer_time": coordinator.job.end is not None,
+            "finished_at": dt_util.utc_from_timestamp(coordinator.job.finished)
+            if coordinator.job.finished
+            else None,
+        },
     ),
 )
 TEMP_SENSORS: tuple[FlashforgeSensorEntityDescription, ...] = (
@@ -262,7 +278,12 @@ class FlashForgeJobSensor(FlashForgeSensor):
     entity_description: FlashforgeJobSensorEntityDescription
 
     @property
-    def native_value(self) -> int | datetime | None:
+    def available(self) -> bool:
+        """Stay available while an offline printer finishes a known job."""
+        return super().available or self.coordinator.job.end is not None
+
+    @property
+    def native_value(self) -> int | str | datetime | None:
         """Return sensor state."""
         if self.entity_description.value_fnc is None:
             return None

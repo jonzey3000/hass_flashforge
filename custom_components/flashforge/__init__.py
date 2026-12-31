@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import voluptuous as vol
 from ffpp.Printer import Printer
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, Platform
 from homeassistant.core import (
@@ -14,9 +15,11 @@ from homeassistant.core import (
     SupportsResponse,
 )
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .data_update_coordinator import FlashForgeDataUpdateCoordinator, scan_interval
+from .job import CURVE_POINTS
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -29,7 +32,23 @@ PLATFORMS = [
     Platform.LIGHT,
 ]
 
+SET_JOB_SCHEMA = vol.Schema(
+    {
+        vol.Required("name"): cv.string,
+        vol.Required("curve"): vol.All(
+            [vol.All(vol.Coerce(float), vol.Range(min=0))],
+            vol.Length(min=CURVE_POINTS, max=CURVE_POINTS),
+        ),
+        vol.Optional("running", default=False): cv.boolean,
+    }
+)
+
 _LOGGER = logging.getLogger(__name__)
+
+
+def platforms(coordinator: FlashForgeDataUpdateCoordinator) -> list[Platform]:
+    """Return the platforms the printer model supports."""
+    return [Platform.SENSOR] if coordinator.sensor_only else PLATFORMS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  # noqa: PLR0915
@@ -90,6 +109,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  #
         pr = await printer.network.sendPrintRequest(file=filename)
         _LOGGER.debug("print_file: %s", pr)
 
+    async def set_job(call: ServiceCall) -> None:
+        """Handle the service call."""
+        await coordinator.async_set_job(
+            call.data["name"], call.data["curve"], running=call.data["running"]
+        )
+
+    hass.services.async_register(DOMAIN, "set_job", set_job, schema=SET_JOB_SCHEMA)
     hass.services.async_register(DOMAIN, "pause", pause)
     hass.services.async_register(DOMAIN, "continue_print", continue_print)
     hass.services.async_register(DOMAIN, "abort", abort)
@@ -101,7 +127,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  #
         supports_response=SupportsResponse.ONLY,
     )
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, platforms(coordinator))
 
     await coordinator.async_request_refresh()
     return True
@@ -115,7 +141,10 @@ async def async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+    coordinator: FlashForgeDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    if unload_ok := await hass.config_entries.async_unload_platforms(
+        entry, platforms(coordinator)
+    ):
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unload_ok
